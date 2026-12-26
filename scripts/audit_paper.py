@@ -1,43 +1,102 @@
+#!/usr/bin/env python3
 """Read-only audit for a Chinese exam paper .docx.
 
+Works with either tencent-docx (live-document engine) or python-docx
+(`pip install python-docx`). Backend is auto-detected, or force with
+EXAM_DOCX_BACKEND=python-docx / tencent-docx.
+
 Usage:
-    "$TENCENT_DOCX_PYTHON" audit_paper.py <path-to-docx>
+    python scripts/audit_paper.py exam.docx
 """
 
+import os
 import re
 import sys
 import zipfile
 from collections import Counter
 
-from tencent_docx import Document
+W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+
+
+def load_document(path):
+    mode = os.environ.get("EXAM_DOCX_BACKEND", "auto").lower()
+    if mode in ("auto", "tencent-docx"):
+        try:
+            from tencent_docx import Document
+            return Document(path), "tencent-docx"
+        except Exception:
+            if mode == "tencent-docx":
+                raise
+    from docx import Document
+    return Document(path), "python-docx"
 
 
 def cm(v):
-    return round(v / 360000, 2)
+    return round(float(v) / 360000, 2)
 
 
-def main(path: str) -> int:
-    d = Document(path)
+def east_asia(run):
+    try:
+        return run.font.east_asia_name
+    except Exception:
+        rPr = getattr(getattr(run, "_element", None), "rPr", None)
+        rFonts = getattr(rPr, "rFonts", None) if rPr is not None else None
+        return rFonts.get(W + "eastAsia") if rFonts is not None else None
+
+
+def count_tabs(p):
+    try:
+        return sum(len(r.findall(W + "tab")) for r in p._p.findall(W + "r"))
+    except Exception:
+        return p.text.count("\t")
+
+
+def table_summary(t):
+    try:
+        sp = t.spec()
+        shade = (sp.get("cell_shading") or [{}])[0].get("fill")
+        return sp.get("column_widths_cm"), shade
+    except Exception:
+        pass
+    widths, shade = None, None
+    try:
+        cols = t._tbl.tblGrid.findall(W + "gridCol")
+        widths = [round(int(c.get(W + "w")) / 567.0, 2) for c in cols if c.get(W + "w")]
+    except Exception:
+        pass
+    try:
+        shd = t.rows[0].cells[0]._tc.find(".//" + W + "shd")
+        shade = shd.get(W + "fill") if shd is not None else None
+    except Exception:
+        pass
+    return widths, shade
+
+
+def main(path):
+    d, backend = load_document(path)
+    print(f"backend: {backend}")
     s = d.sections[0]
     print("== PAGE ==")
+    tw = round((s.page_width - s.left_margin - s.right_margin) / 12700, 1)
     print(
         f"{cm(s.page_width)} x {cm(s.page_height)} cm; margins L/R/T/B = "
         f"{cm(s.left_margin)} / {cm(s.right_margin)} / {cm(s.top_margin)} / {cm(s.bottom_margin)} cm; "
-        f"text width = {round((s.page_width - s.left_margin - s.right_margin) / 12700, 1)} pt"
+        f"text width = {tw} pt"
     )
 
     ps = d.paragraphs
     print(f"\n== PARAGRAPHS {len(ps)} / TABLES {len(d.tables)} ==")
-    heads = []
-    for p in ps:
-        t = p.text.strip()
-        if p.style and p.style.name.lower().startswith("heading") or re.match(r"^[一二三四五六七八九十]+、", t):
-            pf = p.paragraph_format
-            heads.append((t, pf.page_break_before, pf.space_before, pf.space_after))
     print("Headings:")
     total = 0
-    for t, pbb, sb, sa in heads:
-        print(f"  - {t[:60]} | breakBefore={pbb} before={sb} after={sa}")
+    for p in ps:
+        t = p.text.strip()
+        is_head = (p.style is not None and p.style.name.lower().startswith("heading")) or re.match(
+            r"^[一二三四五六七八九十]+、", t
+        )
+        if not is_head:
+            continue
+        pf = p.paragraph_format
+        print(f"  - {t[:64]} | breakBefore={pf.page_break_before} before={pf.space_before} after={pf.space_after}")
         m = re.search(r"共\s*(\d+)\s*分", t)
         if m:
             total += int(m.group(1))
@@ -71,23 +130,30 @@ def main(path: str) -> int:
             continue
         r = p.runs[0] if p.runs else None
         pf = p.paragraph_format
-        prof[(p.style.name if p.style else None, r.font.name if r else None,
-              r.font.east_asia_name if r else None, r.font.size if r else None,
-              pf.line_spacing, pf.space_before, pf.space_after)] += 1
+        prof[
+            (
+                p.style.name if p.style else None,
+                r.font.name if r else None,
+                east_asia(r) if r else None,
+                r.font.size if r else None,
+                pf.line_spacing,
+                pf.space_before,
+                pf.space_after,
+            )
+        ] += 1
     for k, n in prof.most_common(12):
         print(f"  {n:3d} x {k}")
 
     print("\n== TABLES ==")
     for i, t in enumerate(d.tables):
-        sp = t.spec()
-        w = sp.get("column_widths_cm")
-        shade = (sp.get("cell_shading") or [{}])[0].get("fill")
+        widths, shade = table_summary(t)
         c = t.rows[0].cells[0]
         r = c.paragraphs[0].runs[0] if c.paragraphs[0].runs else None
-        print(f"  #{i}: {len(t.rows)}x{len(t.columns)} widths={w} shade={shade} "
-              f"firstFont={(r.font.name, r.font.size, r.bold) if r else None}")
+        print(
+            f"  #{i}: {len(t.rows)}x{len(t.columns)} widths={widths} shade={shade} "
+            f"firstFont={(r.font.name, r.font.size, r.bold) if r else None}"
+        )
 
-    # 单选区选项行数分布
     starts = [i for i, p in enumerate(ps) if p.text.strip().startswith("一、")]
     ends = [i for i, p in enumerate(ps) if p.text.strip().startswith("二、")]
     if starts and ends:
@@ -103,19 +169,19 @@ def main(path: str) -> int:
                 opts = []
                 j = i + 1
                 while j < i1 and ps[j].text.strip().startswith(("A. ", "B. ", "C. ", "D. ")):
-                    opts.append(ps[j].text.strip())
+                    opts.append(ps[j])
                     j += 1
-                tabs = sum(o.count("\t") for o in opts)
-                if len(opts) == 1 and opts[0].count("\t") == 3:
+                tabs = [count_tabs(o) for o in opts]
+                if len(opts) == 1 and tabs[0] == 3:
                     tier = "4-per-line"
-                elif len(opts) == 2 and all(o.count("\t") == 1 for o in opts):
+                elif len(opts) == 2 and tabs == [1, 1]:
                     tier = "2-per-line"
-                elif len(opts) == 4 and all("\t" not in o for o in opts):
+                elif len(opts) == 4 and all(x == 0 for x in tabs):
                     tier = "1-per-line"
                 else:
                     tier = f"other({len(opts)} paras)"
                 tiers[tier] += 1
-                detail.append((q, len(opts), tier, tabs))
+                detail.append((q, len(opts), tier, sum(tabs)))
                 i = j
             else:
                 i += 1

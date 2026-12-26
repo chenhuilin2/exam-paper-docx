@@ -1,6 +1,8 @@
-# tencent-docx 试卷排版配方（已在真实试卷上验证）
+# tencent-docx 后端实现配方（可选后端，已在真实试卷上验证）
 
-运行方式：`"$TENCENT_DOCX_PYTHON" - <<'EOF' ... EOF`（heredoc，不落 .py；沙箱不让你先写脚本再执行时尤其重要）。
+> 本文件是 **tencent-docx** 引擎上的实现片段，不是技能的前置条件。没有该库时用 `python-docx-equivalents.md` 的等价写法，规则与数值完全相同；`audit_paper.py` 两种后端都能跑。
+
+运行方式：用装有 `tencent_docx` 的 Python 执行（WorkBuddy 中为 `"$TENCENT_DOCX_PYTHON" - <<'EOF' ... EOF`；其他环境用你自己的 `python`）。
 统一约定：`from tencent_docx import Document`；`from tencent_docx.shared import Pt`；改完 `d.save()`。
 文档在预览中打开过就用 `Document(file_id="<注入的 id>")`，否则 `Document(r"绝对路径")`。
 

@@ -1,6 +1,10 @@
 # exam-paper-docx
 
-中文试卷 `.docx` 排版技能（WorkBuddy Skill）。把考试 / 复习试卷收敛为规范 A4 卷面：卷头与分值、六大题标题、正文字体字号与固定行距、单选选项三档排法、页脚自动页码、评分表、程序题代码框与答题留白，并在改后做结构化回读验收。
+**通用 Agent Skill · 中文试卷 `.docx` 排版与格式检查**（Agent Skills 规范：`SKILL.md` + `references/` + `scripts/`）。
+
+适用于任何能读取 `SKILL.md` 并执行 Python 的 Agent——Claude Code、Claude Desktop、OpenAI Codex、Cursor、Windsurf、Gemini CLI、WorkBuddy 等，不绑定特定宿主或文档引擎。
+
+把考试 / 复习试卷收敛为规范 A4 卷面：卷头与分值、六大题标题、正文字体字号与固定行距、单选选项三档排法、页脚自动页码、评分表、程序题代码框与答题留白，并在改后做结构化回读验收。
 
 ## 特性
 
@@ -14,39 +18,52 @@
 - **答题留白**：简答题段后 120pt；程序阅读/填空题每张代码表后 72pt 空段。
 - **评分表**：2×8 总评分表拉齐版心 16.6cm，宋体小四、表头加粗、浅灰底。
 - **页脚**：`第 X 页 / 共 Y 页`，使用 PAGE / NUMPAGES 域（非手写数字）。
-- **只读审计脚本**：一键检查页面、标题分值合计、字体样式分布、表格规格、分页符、页脚域、单选选项分档。
+- **只读审计脚本**：一键检查页面、标题分值合计、字体样式分布、表格规格、分页符、页脚域、单选选项分档；自动适配两种 Python 后端。
 
 ## 安装
 
-将本仓库放到 WorkBuddy 的用户技能目录：
+本仓库是标准 Agent Skill 结构（`SKILL.md` 位于顶层）。克隆或解压到你的 Agent 的 skills 目录即可：
 
 ```bash
-# Windows (Git Bash)
-git clone https://github.com/chenhuilin2/exam-paper-docx.git \
-  ~/.workbuddy/skills/exam-paper-docx
-
-# macOS / Linux
-git clone https://github.com/chenhuilin2/exam-paper-docx.git \
-  ~/.workbuddy/skills/exam-paper-docx
+git clone https://github.com/chenhuilin2/exam-paper-docx.git <你的 skills 目录>/exam-paper-docx
 ```
 
-或下载 ZIP 解压到 `~/.workbuddy/skills/exam-paper-docx/`（保证 `SKILL.md` 位于该目录顶层）。
+常见位置：
+
+| Agent | 放置位置 |
+|---|---|
+| Claude Code / Claude Desktop（Skills） | `~/.claude/skills/exam-paper-docx`（或项目级 `.claude/skills/exam-paper-docx`） |
+| WorkBuddy | `~/.workbuddy/skills/exam-paper-docx` |
+| 其他支持 `SKILL.md` 的客户端（Codex / Cursor / Windsurf / Gemini CLI 等） | 按该客户端的 skills 目录约定放入；或使用项目级 skills 目录随仓库共享 |
+| 不支持 Skills 的 Agent | 把 `SKILL.md` 作为系统提示 / 规则文件（如 `AGENTS.md`、`.cursorrules`）引入，或直接让它阅读本仓库后按说明执行 |
+
+确保 `SKILL.md` 位于目标目录顶层；下载 ZIP 解压时去掉多余的嵌套目录。
+
+## 依赖
+
+- Python 3.8+
+- **文档引擎（二选一）**：
+  - `python-docx`：`pip install python-docx`（审计脚本与 `references/python-docx-equivalents.md` 的通用写法）；
+  - 或环境中已有的 `tencent-docx`（如 WorkBuddy 注入的 `$TENCENT_DOCX_PYTHON`，对应 `references/tencent-docx-recipes.md`）。
+- 仅用标准库即可运行 `scripts/audit_paper.py` 的 zip 检查部分；不捆绑上述库。
 
 ## 使用
 
-安装后，在 WorkBuddy 里说“按试卷技能排版这份 docx”“帮我规范这份试卷格式”“给单选选项分三档排版”等即可自动触发；也可以显式指定 `exam-paper-docx`。
+安装后，直接对 Agent 说“按试卷技能排版这份 docx”“帮我规范这份试卷格式”“给单选选项分三档排版”等即可触发；或显式指定 `exam-paper-docx`。
 
-技能内的前置约定：本地 Word 文档先经 `workbuddy-office-routing` → `workbuddy-docx`，通过 **tencent-docx** 通道编辑（环境变量 `$TENCENT_DOCX_PYTHON` 指向已装 `tencent_docx` 的 Python），支持 `.docx/.doc/.wps`。
-
-只读检查一份试卷：
+只读检查一份试卷（任意后端）：
 
 ```bash
-"$TENCENT_DOCX_PYTHON" scripts/audit_paper.py path/to/试卷.docx
+python scripts/audit_paper.py path/to/试卷.docx
+
+# 强制指定后端（排错用）
+EXAM_DOCX_BACKEND=python-docx python scripts/audit_paper.py path/to/试卷.docx
 ```
 
 输出示例（节选）：
 
 ```
+backend: python-docx
 21.0 x 29.7 cm; margins L/R/T/B = 2.2 / 2.2 / 2.2 / 2.0 cm; text width = 470.6 pt
 Headings:
   - 一、单项选择题（共 20 题，每题 2 分，共 40 分） | breakBefore=None before=304800 after=50800
@@ -61,12 +78,13 @@ questions: 20; tiers: {'4-per-line': 16, '2-per-line': 4}
 
 ```
 exam-paper-docx/
-├── SKILL.md                          # 技能主文件：工作流、三档规则、易错点、验收
+├── SKILL.md                              # 技能主文件：兼容性、工作流、三档规则、易错点、验收
 ├── references/
-│   ├── format-spec.md                # 多校通行试卷规范汇总 + 默认基线参数表 + 检查清单
-│   └── tencent-docx-recipes.md       # 可复制的 tencent-docx 实现片段（9 组）
+│   ├── format-spec.md                    # 多校通行试卷规范汇总 + 默认基线参数表 + 检查清单（工具无关）
+│   ├── tencent-docx-recipes.md           # tencent-docx 后端实现配方（可选）
+│   └── python-docx-equivalents.md        # python-docx 后端等价写法与 API 对照
 ├── scripts/
-│   └── audit_paper.py                # 只读审计脚本
+│   └── audit_paper.py                    # 只读审计脚本（tencent-docx / python-docx 自动适配）
 └── LICENSE
 ```
 
@@ -85,11 +103,6 @@ exam-paper-docx/
 | 默认卷头 | 闭卷、90 分钟、满分 100（未指定时采用并明确说明） |
 
 详见 `references/format-spec.md`。
-
-## 依赖
-
-- WorkBuddy（支持 Skills）及内置 `workbuddy-office-routing` / `workbuddy-docx` 路由；
-- `tencent-docx`（由 WorkBuddy 宿主注入 `TENCENT_DOCX_PYTHON`，本仓库不捆绑该库）。
 
 ## License
 
